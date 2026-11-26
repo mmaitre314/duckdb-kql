@@ -23,7 +23,12 @@ from conftest import report_note
 
 import duckdb_kql
 from duckdb_kql import engine, fixtures
-from duckdb_kql.comparison import ComparisonOptions, compare, is_nondeterministic
+from duckdb_kql.comparison import (
+    NONDETERMINISTIC_BY_DATA,
+    ComparisonOptions,
+    compare,
+    has_ground_truth,
+)
 from duckdb_kql.errors import KqlError
 
 duckdb = pytest.importorskip("duckdb")
@@ -42,28 +47,6 @@ pytestmark = pytest.mark.skipif(not CORPUS.is_file(), reason=f"no corpus at {COR
 #: divergence (`reverse` of a datetime *column*). 292 -> 301 with
 #: `hasprefix`/`hassuffix`, which R3 documented and the registry had no row for.
 BASELINE_PASSING = 372
-
-#: Cases whose *data* makes them nondeterministic, which the query text cannot
-#: show. Not a divergence and not a waiver — there is no single right answer to
-#: compare against, so comparing is meaningless rather than lenient.
-#:
-#: `is_nondeterministic` reads the query for `now()`/`rand()` and cannot see
-#: this: the text is identical to one over data with no tie, which *is*
-#: reproducible and must stay compared. `_is_reproducible` was the previous
-#: guess — re-run the query and see whether our own answer moves — and it lost
-#: the race under load, because DuckDB will happily pick the same tie ordering
-#: three times running and then a different one in the next process.
-NONDETERMINISTIC_BY_DATA: dict[str, str] = {
-    "in-cs-operator-04": (
-        "`top 5 by lightning_events` over StormEvents: two states have 5 "
-        "events and **five** tie at 4, for three remaining slots. Any three of "
-        "the five is a correct top-5, and the choice then feeds "
-        "`iff(State in (Top_5_States), …)`, so the whole result moves with it "
-        "(R10). Kusto's frozen answer took TEXAS/WASHINGTON/KENTUCKY; DuckDB "
-        "takes a different three depending on scheduling — visibly so once the "
-        "suite started running in parallel and the workers competed for cores."
-    ),
-}
 
 #: Cases we translate but knowingly get wrong, with the reason. This is an
 #: **admission of a bug**, not a waiver: each entry is a real KQL↔DuckDB gap
@@ -137,7 +120,7 @@ def _run(case: dict) -> tuple[str, str]:
 
     status: ``pass`` | ``unsupported`` | ``sql_error`` | ``mismatch``
     """
-    if is_nondeterministic(case["kql"]) or case["id"] in NONDETERMINISTIC_BY_DATA:
+    if not has_ground_truth(case):
         # now()/rand() have no stable answer, so the frozen expectation cannot
         # be reproduced by anyone — comparing it would test nothing. Neither can
         # a tie at a `top` cut-off, which the query text cannot show; those are

@@ -37,6 +37,7 @@ __all__ = [
     "compare", "ComparisonResult", "ComparisonOptions",
     "is_order_significant", "is_nondeterministic", "is_arbitrary_selection",
     "sort_key_names", "is_truncated_after_sort",
+    "NONDETERMINISTIC_BY_DATA", "has_ground_truth",
 ]
 
 # KQL type name -> canonical bucket. DuckDB names map to the same buckets so
@@ -229,6 +230,42 @@ def is_nondeterministic(kql: str) -> bool:
     if any(f"{fn}(" in lowered for fn in NONDETERMINISTIC_FUNCTIONS):
         return True
     return _NONDETERMINISTIC_OPERATOR_RE.search(kql) is not None
+
+
+#: Corpus cases whose *data* makes them nondeterministic, which the query text
+#: cannot show. Not a divergence and not a waiver — there is no single right
+#: answer to compare against, so comparing is meaningless rather than lenient.
+#:
+#: `is_nondeterministic` reads the query for `now()`/`rand()` and cannot see
+#: this: the text is identical to one over data with no tie, which *is*
+#: reproducible and must stay compared. `_is_reproducible` was the previous
+#: guess — re-run the query and see whether our own answer moves — and it lost
+#: the race under load, because DuckDB will happily pick the same tie ordering
+#: three times running and then a different one in the next process.
+#:
+#: Each entry is a claim about the fixture data, checked for staleness by
+#: `tests/test_behavior.py::test_nondeterministic_by_data_entries_are_still_nondeterministic`.
+NONDETERMINISTIC_BY_DATA: dict[str, str] = {
+    "in-cs-operator-04": (
+        "`top 5 by lightning_events` over StormEvents: two states have 5 "
+        "events and **five** tie at 4, for three remaining slots. Any three of "
+        "the five is a correct top-5, and the choice then feeds "
+        "`iff(State in (Top_5_States), …)`, so the whole result moves with it "
+        "(R10). Kusto's frozen answer took TEXAS/WASHINGTON/KENTUCKY; DuckDB "
+        "takes a different three depending on scheduling — visibly so once the "
+        "suite started running in parallel and the workers competed for cores."
+    ),
+}
+
+
+def has_ground_truth(case: dict[str, Any]) -> bool:
+    """Whether a corpus case's frozen expectation is the one right answer.
+
+    It is not for a query :func:`is_nondeterministic` flags, nor for a case
+    named in :data:`NONDETERMINISTIC_BY_DATA`. Ask this rather than either
+    half, so that everything comparing against the corpus skips the same cases.
+    """
+    return not (is_nondeterministic(case["kql"]) or case["id"] in NONDETERMINISTIC_BY_DATA)
 
 
 @dataclass
