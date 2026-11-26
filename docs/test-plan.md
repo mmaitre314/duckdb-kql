@@ -39,7 +39,7 @@ a **differential oracle + a curated trap catalog** for divergence (§5–§6).
 | L1 Parse/round-trip | Does it parse without crashing? | Every KQL string we can scrape (docs + libs) | CI, every push |
 | L2 Golden translation | Does KQL→SQL emit the SQL we expect? | Small curated set | CI, every push |
 | L3 Acceptance (docs) | Do we match Microsoft's documented outputs? | Scraped `dataexplorer-docs` examples | CI, every push |
-| L4 Differential (oracle) | Do we match the *real KQL engine's* results? | Same corpus, run on the **Kusto Emulator** (§5.1); optional ClickHouse-KQL/KustoLoco/kql-to-sql cross-checks | CI-only / nightly |
+| L4 Differential (oracle) | Do we match the *real KQL engine's* results? | Same corpus, run on the **Kusto Emulator** (§5.1); optional ClickHouse-KQL/KustoLoco/kql-to-sql cross-checks | CI-only, on demand |
 | L5 Trap catalog | Do we get the known-divergent cases right? | Hand-authored from §6 | CI, every push |
 | L6 Fuzz/metamorphic | Does it stay robust on odd inputs? | Grammar-driven + mutations | Nightly |
 
@@ -223,7 +223,8 @@ harvested corpus, not just the examples whose output the docs happen to print.
    `oracle: kusto-emulator` + the image digest for provenance).
 3. Per-push CI runs the fast **L3** comparison against the *frozen* expectations —
    **hermetic, pure-Python, DuckDB-only, no Docker/.NET/network**.
-4. A **nightly** lane re-runs `regen_expectations.py` on x64 and flags any drift
+4. An **on-demand** lane (`oracle.yml`, run by hand; it has no schedule) re-runs
+   `regen_expectations.py` on x64 and flags any drift
    (engine version bumps, our fixture changes). Oracles are **never runtime
    dependencies** — CI/generation only.
 
@@ -700,7 +701,7 @@ required-pass, plus its §6 trap tests.
 - **Every push (hermetic, x64 or ARM):** L1 parse, L2 golden, L3 acceptance
   (frozen expectations), L5 trap catalog. Pure Python, DuckDB only —
   **no Docker/.NET/network** — so it runs anywhere, including Apple-Silicon dev.
-- **Nightly (x64 Linux runner):** L4 differential — spin up the **Kusto Emulator**
+- **On demand (x64 Linux runner):** L4 differential — spin up the **Kusto Emulator**
   and `regen_expectations.py` to regenerate/verify frozen expectations (with
   optional cross-checks against kql-to-sql-on-DuckDB / KustoLoco); L6 fuzz;
   coverage-matrix regeneration + drift check vs pinned `dataexplorer-docs`. Pin

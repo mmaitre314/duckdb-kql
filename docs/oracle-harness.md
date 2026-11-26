@@ -47,7 +47,7 @@ deliberately **not** on the per-push path. Three places can run it:
 
 | Environment | How | Notes |
 |---|---|---|
-| **GitHub Actions** | [`.github/workflows/oracle.yml`](../.github/workflows/oracle.yml) | `ubuntu-latest` only — the ARM runners cannot run it. Nightly drift check plus a `workflow_dispatch` **regenerate** mode that uploads the corpus as an artifact instead of committing it. |
+| **GitHub Actions** | [`.github/workflows/oracle.yml`](../.github/workflows/oracle.yml) | `ubuntu-latest` only — the ARM runners cannot run it. Run by hand (`workflow_dispatch`, no schedule): a drift check, or a **regenerate** mode that uploads the corpus as an artifact instead of committing it. |
 | **Dev container / Codespaces** | [`.devcontainer/devcontainer.json`](../.devcontainer/devcontainer.json) | Enables docker-in-docker, which is the only reason the file exists. |
 | **Claude Code web session** | `sudo -n dockerd &` then `docker compose up -d kusto` | Docker is installed but **the daemon is not started**, so `docker compose` fails with "Cannot connect to the Docker daemon" and the oracle looks unavailable when it is not. Roughly 30 s to first query. |
 

@@ -180,7 +180,7 @@ def main() -> int:
         "--check",
         action="store_true",
         help="verify frozen expectations against the emulator without writing "
-        "(exit 3 on drift) — the nightly CI lane",
+        "(exit 3 on drift) — the Oracle CI lane",
     )
     args = ap.parse_args()
 

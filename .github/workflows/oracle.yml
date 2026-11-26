@@ -1,4 +1,5 @@
-# The Kusto Emulator lane — ground truth, on demand and nightly.
+# The Kusto Emulator lane — ground truth, on demand. Run it from the Actions
+# tab; there is no schedule.
 #
 # Deliberately NOT part of per-push CI. The image is ~1.2 GB and the emulator is
 # x86-64 only, so making every PR wait on it would be slow and would break
@@ -13,9 +14,6 @@
 name: Oracle (Kusto Emulator)
 
 on:
-  schedule:
-    # 04:00 UTC daily — drift check against a fresh :latest pull.
-    - cron: "0 4 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -26,7 +24,10 @@ on:
           - check        # verify frozen expectations, change nothing
           - regenerate   # re-freeze and upload the updated corpus
       image:
-        description: Image ref (blank = the digest pinned in docker-compose.yml)
+        description: >-
+          Image ref (blank = the digest pinned in docker-compose.yml;
+          mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest checks a
+          newer Microsoft build for drift)
         type: string
         default: ""
 
@@ -44,13 +45,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # Scheduled runs deliberately pull :latest so a new Microsoft build shows
-      # up as drift. Manual runs default to the pinned digest for reproducibility.
-      KUSTO_IMAGE: >-
-        ${{ inputs.image
-            || (github.event_name == 'schedule'
-                && 'mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest'
-                || '') }}
+      # Blank falls back to the pinned digest, for reproducibility; pass
+      # :latest to see whether a new Microsoft build moved any ground truth.
+      KUSTO_IMAGE: ${{ inputs.image }}
     steps:
       - uses: actions/checkout@v4
 
