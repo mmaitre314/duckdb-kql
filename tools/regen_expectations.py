@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from duckdb_kql.comparison import (
     ComparisonOptions,
     compare,
-    is_nondeterministic,
+    has_ground_truth,
 )
 from duckdb_kql.oracle import DEFAULT_ENDPOINT, EmulatorError, KustoEmulator
 
@@ -91,10 +91,13 @@ def regen(
                 # Nothing frozen to drift from.
                 stats["skipped"] += 1
                 continue
-            if is_nondeterministic(case["kql"]):
-                # rand()/now() cases return different values every run. Diffing
-                # them reports drift on every single nightly, which is how a
-                # drift lane becomes noise everyone learns to ignore.
+            if not has_ground_truth(case):
+                # rand()/now() cases return different values every run, and a
+                # tie at a `top` cut-off resolves differently on another build.
+                # Diffing them reports drift that is no finding, which is how a
+                # drift lane becomes noise everyone learns to ignore. The same
+                # predicate as the acceptance sweep: asking only the query-text
+                # half compared a tie-break (drift log, 2026-11-26).
                 stats["skipped"] += 1
                 continue
 

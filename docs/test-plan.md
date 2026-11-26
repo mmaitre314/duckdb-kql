@@ -351,6 +351,41 @@ are left as the pinned digest's answers, which no check reads.
 `tests/test_comparison.py::test_geo_info_from_ip_address_reads_a_database_that_moves`
 pins the classification.
 
+#### 2026-11-26 — the drift lane compared a tie-break the sweep already skipped
+
+**Symptom.** The scheduled Oracle runs of 2026-11-25 and 2026-11-26, both on
+`main` @ `298566c` (which had passed on 11-24), each reported drift in one case,
+`in-cs-operator-04`. "Other" stayed at 83; the five named states changed.
+
+**The emulator image, and a tie.** Each failing run pulled a new build: 11-24
+passed on `c5957f07…`, 11-25 ran `551d8c14…`, 11-26 ran `5b1bd801…`. The query
+keeps `top 5 by lightning_events`, and the committed fixture has ALASKA and NEW
+YORK at 5 and **five** states tied at 4 — KENTUCKY, MISSOURI, TEXAS, VIRGINIA,
+WASHINGTON — for three slots. Reproduced locally, ten runs per image: the pinned
+digest `de542bb2…` keeps KENTUCKY/TEXAS/WASHINGTON every time (the frozen
+answer), and `5b1bd801…` keeps MISSOURI/VIRGINIA/WASHINGTON every time. Each
+build is stable and each is a correct top 5; "Other" is 105 − 22 = 83 whichever
+three are kept. The 11-25 build's log shows the same new answer; it was not
+re-run here.
+
+**Cause.** Not the build — the lane. The acceptance sweep already skipped this
+case: `tests/test_behavior.py` listed it in `NONDETERMINISTIC_BY_DATA` (R10: a
+tie at a `top` cut-off, which the query text cannot show). `tools/regen_expectations.py --check` asked only
+`is_nondeterministic(kql)`, the query-text half, because it could not import a
+test module. Two lists of "has no ground truth", one kept up to date; the lane
+had been comparing a tie-break that happened not to move until 11-25.
+
+**Impact: none on the numbers.** The acceptance sweep never compared this case;
+the L3 baseline of 372 is unchanged.
+
+**Fixed — one predicate, not a re-freeze.** A value re-frozen on today's build
+is the next build's drift. `NONDETERMINISTIC_BY_DATA` moved into
+`comparison.py`, and `has_ground_truth(case)` asks both halves; the sweep and
+the drift lane both call it. `tests/test_drift_check.py` replays the failing
+nightly against the checker — drift before the fix, none after — and checks
+that the same answer under an id the list does not name still drifts, so the
+skip is keyed on the case and not on a lenient compare.
+
 ## 6. Behavioral divergence catalog (L5 — hand-authored trap tests)
 
 These are the "almost the same" cases that silently return wrong results. Each

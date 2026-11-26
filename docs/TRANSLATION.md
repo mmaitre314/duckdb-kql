@@ -475,7 +475,7 @@ reads a struct field as `t['v']`.
 ---
 
 ### R10 — Nondeterministic operators must be asserted as sets
-*Traps: `tests/test_behavior.py` (`NONDETERMINISTIC_BY_DATA`), `tests/test_new_guid.py`*
+*Traps: `tests/test_behavior.py`, `tests/test_drift_check.py` (`NONDETERMINISTIC_BY_DATA`), `tests/test_new_guid.py`*
 
 `take`/`limit`, `sample`, and `top … by` tie-breaking are **not deterministic** in
 KQL. The translation is still `LIMIT`, but tests must compare **unordered**, and

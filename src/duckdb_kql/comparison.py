@@ -253,7 +253,9 @@ NONDETERMINISTIC_BY_DATA: dict[str, str] = {
         "`iff(State in (Top_5_States), …)`, so the whole result moves with it "
         "(R10). Kusto's frozen answer took TEXAS/WASHINGTON/KENTUCKY; DuckDB "
         "takes a different three depending on scheduling — visibly so once the "
-        "suite started running in parallel and the workers competed for cores."
+        "suite started running in parallel and the workers competed for cores. "
+        "Kusto's own choice moves between builds: the emulator of 2026-11-26 "
+        "takes MISSOURI/VIRGINIA/WASHINGTON (drift log, 2026-11-26)."
     ),
 }
 
