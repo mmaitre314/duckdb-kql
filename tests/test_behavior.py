@@ -47,8 +47,9 @@ pytestmark = pytest.mark.skipif(not CORPUS.is_file(), reason=f"no corpus at {COR
 #: divergence (`reverse` of a datetime *column*). 292 -> 301 with
 #: `hasprefix`/`hassuffix`, which R3 documented and the registry had no row for.
 #: 372 -> 374 with `make_list_if` and `make_set_if`, whose one doc case each
-#: now translates and matches.
-BASELINE_PASSING = 374
+#: now translates and matches. 374 -> 375 with `bin` counting datetimes from
+#: 0001-01-01: `visualization-timechart-01` bins by `7d`.
+BASELINE_PASSING = 375
 
 #: Cases we translate but knowingly get wrong, with the reason. This is an
 #: **admission of a bug**, not a waiver: each entry is a real KQL↔DuckDB gap

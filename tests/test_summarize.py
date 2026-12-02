@@ -164,8 +164,10 @@ def test_null_group_key_is_kept() -> None:
 
 
 # --- bin() -----------------------------------------------------------------
-def test_bin_datetime_uses_the_unix_epoch() -> None:
-    """DuckDB's time_bucket origin is 2000-01-03, which would shift every bucket."""
+def test_bin_datetime_by_a_day() -> None:
+    """A day bin: the same from any origin a whole number of days away, which
+    is why this test once 'pinned' a Unix-epoch origin that Kusto does not use
+    — `tests/test_bin_origin.py` measures the origin with spans that tell."""
     import datetime as dt
 
     assert _one("print bin(datetime(2007-03-05 12:34), 1d)") == dt.datetime(2007, 3, 5)

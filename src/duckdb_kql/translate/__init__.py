@@ -432,26 +432,47 @@ def render_bin(node: ir.FunctionCall, name: str = "bin") -> str:
     by the *type* of ``roundTo``, so it is resolved here rather than by a
     template. A timespan means datetime binning.
 
-    KQL bins datetimes from the **Unix epoch**. DuckDB's ``time_bucket`` uses
-    2000-01-03 as its default origin, so using it would shift every bucket
-    boundary — a wrong answer that still looks like a plausible timestamp (R8).
-    Doing the arithmetic on epoch seconds avoids the origin question entirely.
+    KQL bins a datetime from **0001-01-01**, where its ticks start — measured:
+    `bin(datetime(1970-01-01), 7d)` is 1969-12-29, so weekly bins start on a
+    Monday. This said "the Unix epoch" and did the arithmetic on epoch seconds,
+    which agrees only for a span that divides the 719,162 days between the two
+    origins — `1d`, `2d`, `1h` — and put every `7d`, `3d` or `7m` bucket on the
+    wrong boundary. The test that pinned it binned by `1d`, where both origins
+    agree. A zero or negative span is null for a datetime.
+
+    A timespan is binned from zero by floor division: `bin(2500ms, 500ms)` is
+    2.5 seconds (through seconds and a `BIGINT` cast it was 2), `bin(-90m, 1h)`
+    is -2h, a zero span is null and `bin(90m, -1h)` is 2h.
+
+    **The value's type is not known here** — `bin(Duration, 1d)` over a column
+    holding `EndTime - StartTime` is a timespan, and a bare column was assumed
+    to be a datetime. So the expression works for either: it subtracts the
+    remainder, as microseconds, from the value itself — a `TIMESTAMP` minus an
+    interval stays a `TIMESTAMP`, an `INTERVAL` minus one an `INTERVAL` — and
+    `typeof` picks the origin. `time_bucket` with the origin passed is exact
+    for a datetime but does not bind for a timespan.
     """
     if len(node.args) != 2:
         raise KqlUnsupportedError(name, hint="expects (value, roundTo)")
     value, round_to = node.args
     v, r = render_expr(value), render_expr(round_to)
 
-    if not (isinstance(round_to, ir.Literal) and round_to.kind == "timespan"):
+    span_literal = round_to
+    if isinstance(round_to, ir.UnaryOp) and round_to.op == "-":
+        span_literal = round_to.operand
+    if not (isinstance(span_literal, ir.Literal) and span_literal.kind == "timespan"):
         return _numeric_bin(v, r)
 
     # A timespan bin size means the value is temporal — but binning a *timespan*
     # yields a timespan, while binning a datetime yields a datetime. The
     # emulator confirms: bin(14d + 3h, 1d) is 14.00:00:00, not a date in 1970.
-    floored = f"floor(epoch({v}) / epoch({r})) * epoch({r})"
-    if _is_timespan_expr(value):
-        return f"to_seconds(CAST({floored} AS BIGINT))"
-    return f"to_timestamp({floored}) AT TIME ZONE 'UTC'"
+    span = f"epoch_us({r})"
+    timespan = f"typeof({v}) = 'INTERVAL'"
+    since_origin = f"(epoch_us({v}) + CASE WHEN {timespan} THEN 0 ELSE {_EPOCH_TICKS // 10} END)"
+    # `%` truncates toward zero; the second `%` makes it a floor for either sign.
+    remainder = f"((({since_origin} % {span}) + {span}) % {span})"
+    binnable = f"({span} > 0 OR ({span} < 0 AND {timespan}))"
+    return f"CASE WHEN {binnable} THEN {v} - to_microseconds({remainder}) END"
 
 
 _INTEGER_SQL_TYPES = (
@@ -506,8 +527,9 @@ def _is_timespan_expr(node: ir.Expr) -> bool:
     """Whether an expression is statically known to be a timespan.
 
     Only literals and arithmetic over them can be decided without a schema;
-    a bare column is assumed to be a datetime, which is the overwhelmingly
-    common case for ``bin``.
+    a bare column answers False whatever it holds, so a caller that must be
+    right for a timespan column asks `typeof` at run time, as `render_bin`
+    does.
     """
     if isinstance(node, (ir.Literal, ir.Parameter)):
         return node.kind == "timespan"

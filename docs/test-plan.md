@@ -450,9 +450,13 @@ KQL↔DuckDB semantic gaps** and should grow as we find more.
   `make_list(x)`→`list_x`, `make_set(y)`→`set_y`, `take_any(x)`→`x`,
   `percentile(x,50)`→`percentile_x_50`. Grouping keys are emitted **first**, and
   a key that is a function keeps the inner column's name (`bin(t,1d)`→`t`).
-- **`bin()` bins from the Unix epoch.** DuckDB's `time_bucket` origin is
-  2000-01-03, so using it shifts every bucket boundary (R8). Binning a
-  *timespan* yields a timespan, not a 1970 date.
+- **`bin()` bins a datetime from 0001-01-01**, Kusto's tick origin, so a `7d`
+  bin starts on a Monday — measured 2026-12-02. This entry said "the Unix
+  epoch", which agrees only for spans dividing the 719,162 days between the two
+  (`1d`, `1h`) and moved every `7d`, `3d` or `7m` bucket; DuckDB's default
+  `time_bucket` origin, 2000-01-03, is wrong too (R8). Binning a *timespan*
+  yields a timespan, not a 1970 date, by exact floor division
+  ([`tests/test_bin_origin.py`](../tests/test_bin_origin.py)).
 - **KQL has no null string distinct from empty**: `isnull('')` is false,
   `isempty('')` is true, and `string(null)` round-trips as `''`.
 

@@ -435,14 +435,16 @@ reads a struct field as `t['v']`.
 ---
 
 ### R8 — datetime is UTC; binning has an origin
-*Traps: `tests/test_datetime_traps.py`, `tests/test_int_and_bin.py`*
+*Traps: `tests/test_datetime_traps.py`, `tests/test_int_and_bin.py`, `tests/test_bin_origin.py`*
 
 - `datetime` is **always UTC**; never emit `TIMESTAMPTZ` or apply a local zone.
 - `now()` and `ago(ts)` must be **evaluated once per query**, not per row, so
   repeated references agree. `ago(x)` → `(now() - <x>)` with a single evaluation.
-- `bin(value, roundTo)` is a **floor to a multiple of `roundTo` from the epoch
-  origin** — `time_bucket` / `date_trunc` are close but the origin and
-  week/month cases differ. Pin every unit against the oracle before use.
+- `bin(value, roundTo)` is a **floor to a multiple of `roundTo` from
+  0001-01-01** for a datetime — Kusto's tick origin, not the Unix epoch, so a
+  `7d` bin starts on a Monday. `time_bucket` with that origin passed is exact;
+  its default origin and `date_trunc` are not. A zero or negative span is null.
+  Pin every unit against the oracle before use.
 - `bin()` also applies to **numeric** values (`bin(x, 10)` → floor to multiple of
   10), and **keeps the operand's type**, measured: two integers bin to an exact
   `long` (`bin(7, 5)` is 5, `bin(-7, 5)` is -10, `bin(9007199254740993, 1)` is
