@@ -55,14 +55,19 @@ def ordered_distinct(items: str) -> str:
     Sorted by `(value, position)`, the first of each run of equal values kept,
     then sorted back by position. A null element is a value like any other here
     — `make_set` keeps one — and the callers that drop nulls do so first.
+
+    The pairs are `row(…)`, not `{'k': _x, …}`: inside a lambda, DuckDB
+    resolves a bare name in a struct literal to a same-named *column* in scope
+    before the lambda's parameter (`lambdas.py`), so a table with a column `_x`
+    or `_i` answered every set with that column's value.
     """
-    keyed = "list_sort(list_transform(_l, lambda _x, _i: {'k': _x, 'i': _i}))"
+    keyed = "list_sort(list_transform(_l, lambda _x, _i: row(_x, _i)))"
     firsts = bind_once(
         keyed, "_s",
-        "list_filter(_s, lambda _p, _j: _j = 1 OR _s[_j - 1]['k'] IS DISTINCT FROM _p['k'])",
+        "list_filter(_s, lambda _p, _j: _j = 1 OR _s[_j - 1][1] IS DISTINCT FROM _p[1])",
     )
-    by_position = f"list_sort(list_transform({firsts}, lambda _p: {{'i': _p['i'], 'k': _p['k']}}))"
-    return bind_once(items, "_l", f"list_transform({by_position}, lambda _p: _p['k'])")
+    by_position = f"list_sort(list_transform({firsts}, lambda _p: row(_p[2], _p[1])))"
+    return bind_once(items, "_l", f"list_transform({by_position}, lambda _p: _p[2])")
 
 
 # ---------------------------------------------------------------------------

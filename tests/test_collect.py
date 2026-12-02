@@ -188,6 +188,19 @@ def test_a_column_max_size_is_refused_in_the_if_forms_too() -> None:
         duckdb_kql.to_sql(f"{R5} | summarize make_set_if(x, x > 1, x)")
 
 
+def test_a_column_named_like_a_lambda_parameter_is_not_read() -> None:
+    """`make_set` de-duplicates inside lambdas whose struct literals read a
+    same-named column before the parameter (`translate/lambdas.py`): over a
+    table with a column `_x` it failed to bind, the column read inside the
+    aggregate. Over rows the same lambda answers silently wrong
+    (`tests/test_set_functions.py`)."""
+    query = (
+        "datatable(_x:long, _i:long, _p:long)[3, 9, 9, 3, 9, 9, 1, 9, 9, 2, 9, 9]"
+        " | summarize make_set(_x)"
+    )
+    assert _value(query) == [3, 1, 2]
+
+
 def test_one_case_cannot_return_two_list_types() -> None:
     """Why `make_list` returns JSON for every input: DuckDB gives a `CASE` one
     type, so a branch meant to keep a string column's native list is cast to

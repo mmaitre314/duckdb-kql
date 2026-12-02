@@ -20,6 +20,13 @@ harmless and missing a capture is not.
 The opposite resolution holds for a *qualified* reference: ``t.v`` prefers a
 column ``t`` in the immediate ``FROM`` over the parameter. A lambda reading a
 struct field therefore writes ``t['v']``, never ``t.v``.
+
+And for a bare name **inside a struct literal**: in ``lambda x: {'k': x}`` (or
+``struct_pack(k := x)``) a column ``x`` in scope wins over the parameter —
+measured, while ``row(x)``, ``[x]``, ``x + 1`` and ``{'k': x['f']}`` all read
+the parameter. :func:`parameter` cannot help here, because the column need not
+appear in any SQL the body embeds; a lambda building a struct from its
+parameters writes ``row(…)``.
 """
 
 from __future__ import annotations
