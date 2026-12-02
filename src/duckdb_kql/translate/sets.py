@@ -1,9 +1,11 @@
-"""Dynamic arrays as lists and sets: the collecting aggregates.
+"""Dynamic arrays as lists and sets: the collecting aggregates and the set functions.
 
 `make_list`, `make_set` and their `_if` forms collect values into a dynamic
-array. They take a dynamic array apart into its elements and compare elements
-as typed values — all of it measured on the emulator (2026-12-02; the trap
-test is `tests/test_collect.py`):
+array; `set_union`, `set_intersect` and `set_difference` combine arrays. Both
+families take a dynamic array apart into its elements and compare elements as
+typed values, so they share one definition of each — all of it measured on the
+emulator (2026-12-02; the trap tests are `tests/test_collect.py` and
+`tests/test_set_functions.py`):
 
 * **An element is a JSON value, compared by its canonical text.** DuckDB
   re-serialises each element of a `CAST(… AS JSON[])`, so `2.50` and `2.5` are
@@ -11,15 +13,17 @@ test is `tests/test_collect.py`):
   they are four too. A bag's keys keep their order, and Kusto compares bags
   key-order-sensitively: `{"a":1,"b":2}` and `{"b":2,"a":1}` are two values.
 * **Order is first occurrence.** `make_set` over `3, 3, 1, 2` is `[3, 1, 2]`,
-  and a `maxSize` of 2 keeps `[3, 1]`. `list_distinct` keeps
+  a `maxSize` of 2 keeps `[3, 1]`, and `set_union([3,1,3], [2,1,4])` is
+  `[3, 1, 2, 4]`. `list_distinct` keeps
   one of each in no defined order, so :func:`ordered_distinct` sorts instead —
   O(n log n), where a `list_position` test per element would be O(n²).
 * **A dynamic array contributes its elements, one level deep.** This is what
   `make_list` got wrong: over a dynamic column Kusto flattens each array
   (`[1,2]` and `[3]` make `[1,2,3]`), where `list(d)` collected the arrays.
 
-The aggregates are rendered from :func:`render_collect`, which
-`translate/__init__.py` reaches before any registry template.
+The aggregates are rendered from :func:`render_collect`, the set functions
+from :func:`render_set_function`; `translate/__init__.py` reaches both before
+any registry template.
 """
 
 from __future__ import annotations
@@ -163,3 +167,104 @@ def render_collect(expr: ir.FunctionCall) -> str:
         render_expr(value), _dynamic_element(value), predicate, distinct=distinct, cap=cap
     )
 
+
+# ---------------------------------------------------------------------------
+# set_union, set_intersect, set_difference
+# ---------------------------------------------------------------------------
+
+_NOT_DYNAMIC = (
+    "error('duckdb-kql: {name}() takes only dynamic arguments; Kusto refuses "
+    "any other type (SEM0234)')"
+)
+
+
+def _as_json(name: str, node: ir.Expr) -> str:
+    """One argument as JSON, or a refusal where it is not a dynamic.
+
+    Kusto refuses a non-dynamic argument outright — SEM0234, "all arguments
+    are expected to have the same type 'dynamic'". A literal shows its kind
+    here; anything else is asked of `typeof` at run time, where an untyped
+    `NULL` is `dynamic(null)`'s rendering — a type DuckDB 2.0 names `"NULL"`,
+    quotes included. A *typed* null (`long(null)`) is refused, as Kusto
+    refuses a long.
+    """
+    from . import render_expr
+
+    if isinstance(node, ir.Literal) and node.kind not in ("dynamic", None):
+        raise KqlUnsupportedError(
+            f"function:{name}",
+            hint=f"{name}() takes only dynamic arguments; Kusto refuses a "
+            f"{node.kind} (SEM0234)",
+        )
+    sql = render_expr(node)
+    return (
+        f"CASE WHEN {is_dynamic_type(sql)} OR typeof({sql}) IN ('NULL', '\"NULL\"') "
+        f"THEN to_json({sql}) ELSE {_NOT_DYNAMIC.format(name=name)} END"
+    )
+
+
+def _arg(i: int) -> str:
+    """Argument *i* (1-based) of the bound argument list."""
+    return f"_a[{i}]"
+
+
+def _is_null(i: int) -> str:
+    return f"({_arg(i)} IS NULL OR json_type({_arg(i)}) = 'NULL')"
+
+
+def _members(i: int) -> str:
+    """Argument *i*'s elements; a scalar or a null has none."""
+    return f"(CASE WHEN json_type({_arg(i)}) = 'ARRAY' THEN CAST({_arg(i)} AS JSON[]) ELSE [] END)"
+
+
+def _without_nulls(items: str) -> str:
+    """Every set function drops a null element, measured: `set_union([1,
+    null], [null, 2])` is `[1, 2]` — where `make_set` keeps one."""
+    return f"list_filter({items}, lambda _x: _x IS NOT NULL)"
+
+
+def _set_body(name: str, count: int) -> str:
+    """The function over the bound argument list `_a`, JSON elements in each.
+
+    * `set_union`: every array's elements, first occurrence first; null only
+      when **every** argument is null, and a scalar contributes nothing.
+    * `set_intersect`: the **last** array's elements that every other array
+      holds, in the last array's order — measured, `set_intersect([3,1,2],
+      [2,3,1], [1,3])` is `[1, 3]`; null when **any** argument is null.
+    * `set_difference`: the first array's elements that no other array holds;
+      null when the first is null, `[]` when it is a scalar, and a null or
+      scalar after it subtracts nothing.
+    """
+    indices = range(1, count + 1)
+    if name == "set_union":
+        empty = " AND ".join(_is_null(i) for i in indices)
+        items = _without_nulls(f"flatten([{', '.join(_members(i) for i in indices)}])")
+    elif name == "set_intersect":
+        empty = " OR ".join(_is_null(i) for i in indices)
+        # Every other array's elements, bound once: inside the per-element
+        # lambda they would be re-parsed for each element tested.
+        others = "[" + ", ".join(_members(i) for i in indices[:-1]) + "]"
+        items = bind_once(
+            others, "_m",
+            f"list_filter({_without_nulls(_members(count))}, "
+            "lambda _x: len(list_filter(_m, lambda _y: NOT list_contains(_y, _x))) = 0)",
+        )
+    else:
+        empty = _is_null(1)
+        others = f"flatten([{', '.join(_members(i) for i in indices[1:])}])"
+        items = bind_once(
+            others, "_o",
+            f"list_filter({_without_nulls(_members(1))}, lambda _x: NOT list_contains(_o, _x))",
+        )
+    return f"CASE WHEN {empty} THEN NULL ELSE to_json({ordered_distinct(items)}) END"
+
+
+def render_set_function(node: ir.FunctionCall) -> str:
+    """`set_union`, `set_intersect`, `set_difference` — two or more dynamics."""
+    name = node.name.lower()
+    if len(node.args) < 2:
+        raise KqlUnsupportedError(
+            f"function:{name}", hint=f"{name}() takes two or more arrays, as in Kusto"
+        )
+    bound = "[" + ", ".join(_as_json(name, a) for a in node.args) + "]"
+    return bind_once(bound, "_a", _set_body(name, len(node.args)))

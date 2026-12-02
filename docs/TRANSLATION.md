@@ -1497,7 +1497,7 @@ wrong answer (principle 5).
 
 ## 9. Open items
 
-Four items are genuinely open. The rest are kept, struck through and dated, because
+Five items are genuinely open. The rest are kept, struck through and dated, because
 a settled question that vanishes gets re-opened by the next reader — and §10
 sends every contributor through §4 before they map anything.
 
@@ -1528,6 +1528,19 @@ sends every contributor through §4 before they map anything.
   casing explains both answers, so the rule wants measuring across the scripts
   with case before anything changes; the `has_any (T)` prefilter, which uses
   `lower()`, answers these two the way Kusto does and `has` does not.
+- **Kusto's `set_difference` is inconsistent when an array mixes types.**
+  Measured 2026-12-02: whether an element is removed depends on how the arrays
+  were built and on which evaluator runs, not only on their values. Over rows,
+  `[1, "1"]` minus `[1]` keeps the `1` — arrays from `parse_json` of a column or
+  from a `datatable` literal alike — and so do `[1, 2]` minus `[1, "z"]` and
+  `[1, 1.5]` minus `[1]`; folded, the `1` is removed. Booleans go the other
+  way: `[true, "a"]` minus `[true]` keeps the `true` folded and over
+  `parse_json` rows, and removes it over `datatable` rows. Arrays built by
+  `pack_array` match. `set_union` and `set_intersect` match the same arrays
+  every way they were asked. We answer by typed equality throughout, as the
+  sibling functions and the documentation do; `tests/test_set_functions.py`
+  pins the Kusto answers that differ. Refusing would need the rule, and no
+  rule we found predicts it.
 - ~~`extend` and `project` name an unnamed expression positionally and never
   after its column.~~ **Settled 2026-10-25:** `extend abs(x)` is named `x` and
   replaces it, and the positional, renaming and aggregate-wrapper rules were

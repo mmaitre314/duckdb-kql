@@ -268,7 +268,7 @@ Not supported: `binary_all_*`, `buildschema`,
 
 ## Scalar functions
 
-130 supported, grouped by family.
+133 supported, grouped by family.
 
 ### Conditional
 
@@ -326,7 +326,10 @@ Not supported: `binary_all_*`, `buildschema`,
 | `pack` | Variadic. |
 | `parse_json` | A missing property or out-of-range index is **null**, never an error. |
 | `parse_url` | Special. |
+| `set_difference` | As `set_union`, the first array minus the rest. Null when the first is null, `[]` when it is a scalar; a null or scalar after it subtracts nothing. **Residue:** Kusto's own answer for arrays mixing types depends on how they were built and which evaluator runs; ours is typed equality throughout (TRANSLATION.md §9). |
 | `set_has_element` | A missing property or out-of-range index is **null**, never an error. |
+| `set_intersect` | As `set_union`, but in the **last** array's order — `set_intersect([3,1,2], [2,3,1], [1,3])` is `[1, 3]`. Null when any argument is null; `[]` when one is a scalar. |
+| `set_union` | Typed equality (`1`, `1.0`, `'1'` are three; a bag's key order counts), **first-occurrence order**, null elements dropped. A scalar argument contributes nothing; the result is null only when every argument is null. A non-dynamic argument is refused (SEM0234). |
 | `todynamic` | A missing property or out-of-range index is **null**, never an error. |
 | `zip` | Built by positional indexing: DuckDB's `list_zip` produces structs (`[{"":1}]`), not the arrays KQL returns. |
 

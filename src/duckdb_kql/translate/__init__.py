@@ -5282,6 +5282,9 @@ _SPECIAL_FORMS: dict[str, Callable[[ir.FunctionCall], str | None]] = {
     # `coalesce` is `_render_coalesce`, registered below — it emits rather than
     # declining, and calls the same branch-type guard itself.
     "zip": _render_zip,
+    "set_union": sets.render_set_function,
+    "set_intersect": sets.render_set_function,
+    "set_difference": sets.render_set_function,
     "make_datetime": _render_make_datetime,
     "make_timespan": _render_make_timespan,
     "datetime_add": _render_datetime_add,

@@ -316,6 +316,12 @@ SCALAR_FUNCTIONS: dict[str, FunctionSpec] = {
         _f("pack", "template", "json_object({})", (), ("R9",), "variadic"),
         _f("bag_pack", "template", "json_object({})", (), ("R9",), "variadic"),
         _f("zip", "template", "", (), ("R9",), "variadic:zip"),
+        # Rendered by `sets.render_set_function`, reached through
+        # `_SPECIAL_FORMS`: typed element equality, first-occurrence order and
+        # each function's own null rule (measured) need Python, not `{0}`.
+        _f("set_union", "template", "", (), ("R9",), "variadic:set"),
+        _f("set_intersect", "template", "", (), ("R9",), "variadic:set"),
+        _f("set_difference", "template", "", (), ("R9",), "variadic:set"),
         _f("set_has_element", "template",
            "list_contains(CAST(to_json({0}) AS JSON[]), CAST(to_json({1}) AS JSON))",
            (2,), ("R9",)),
