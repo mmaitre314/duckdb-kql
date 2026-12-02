@@ -118,7 +118,7 @@ SPECIFIC_GOTCHAS: dict[str, str] = {
     # -- aggregates ---------------------------------------------------------
     "any": "Picks an **arbitrary** row from each group. Which one is not defined — do not depend on it.",
     "take_any": "Picks an arbitrary row from each group; the choice is not deterministic and may differ from Kusto's.",
-    "dcount": "Exact `count(DISTINCT …)`. KQL's is an HLL **estimate**, so the two can differ at high cardinality — ours is the exact number, which is not the same as agreeing.",
+    "dcount": "Exact `count(DISTINCT …)`, with -0.0 and 0.0 counted as two, as in Kusto (R14). KQL's is an HLL **estimate**, so the two can differ at high cardinality — ours is the exact number, which is not the same as agreeing.",
     "dcountif": "Exact, where KQL's is an HLL estimate. See `dcount`.",
     "percentile": "Uses `quantile_disc`, which returns a value actually present in the data rather than interpolating between two. Pinned against the emulator; `quantile_cont` would differ.",
     "stdev": "Sample standard deviation (`n-1`). A one-row group yields **0**, matching KQL, where SQL's `stddev_samp` yields null. `stdevp` (population) is a separate, unsupported function.",

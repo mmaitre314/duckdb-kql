@@ -630,10 +630,10 @@ an `int` *column* under arithmetic is still DuckDB's INTEGER — `gettype` says
 
 ### R14 — `lookup` is not `join kind=leftouter`, and join keys match **null to null**
 
-*Trap: `tests/test_lookup.py`*
+*Traps: `tests/test_lookup.py`, `tests/test_negative_zero.py`*
 
 Two independent rules, both measured on the emulator, both of the "looks right,
-returns the wrong rows" kind.
+returns the wrong rows" kind — and a third about every key.
 
 **(a) `lookup` has its own defaults and its own column rule.**
 
@@ -673,6 +673,15 @@ downstream `| where Alias != ""` keeps the unmatched row here and drops it in
 Kusto. Fixing it needs column *types*, which the translator does not carry — the
 schema is names only. Applies equally to `join kind=leftouter`; see the support
 matrix.
+
+**(c) A key tells -0.0 from 0.0.** Measured 2026-12-02: `join`, `lookup`,
+`summarize … by`, `distinct` and `dcount` keep negative zero apart from zero —
+`round(-0.4)` is -0.0, so `summarize count() by round(x)` makes two groups
+around zero — while `==` and `in` are IEEE and call them equal. DuckDB's
+grouping, hashing and `count(DISTINCT …)` merge them, so every key carries its
+sign bit beside it (`functions.zero_sign`), which `typeof` folds away for any
+other type. The literal `-0.0` keeps its sign in an expression and loses it in
+a `datatable`, both measured.
 
 ---
 

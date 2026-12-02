@@ -14,6 +14,7 @@ import contextlib
 import dataclasses
 import datetime as dt
 import json
+import math
 import re
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
@@ -30,6 +31,7 @@ from .functions import (
     lookup,
     lookup_aggregate,
     term_match_sql,
+    zero_sign,
 )
 from .regexfrag import find_lookaround, neutralise_groups, to_re2_named_groups
 
@@ -216,6 +218,10 @@ def render_literal(lit: ir.Literal) -> str:
             # `real(nan)` reached DuckDB as the bare word `nan` — a column.
             text = "NaN" if value != value else ("Infinity" if value > 0 else "-Infinity")
             return f"CAST('{text}' AS DOUBLE)"
+        if value == 0 and math.copysign(1.0, value) < 0:
+            # DuckDB reads `-0.0` as a DECIMAL, which has no negative zero:
+            # `print -0.0` answered 0.0, where Kusto's is -0.0. Text keeps it.
+            return "CAST('-0.0' AS DOUBLE)"
         return f"CAST({lit.value} AS DOUBLE)"
     if lit.kind == "datetime":
         # A `datetime(...)` literal accepts everything todatetime() does, so it
@@ -678,6 +684,15 @@ def render_getschema(prev: str) -> str:
     )
 
 
+def _datatable_value(value: ir.Expr) -> ir.Expr:
+    """A `datatable` cell as Kusto reads it: `-0.0` is 0.0 there — measured,
+    `tostring` is `'0.0'` and `1.0 / r` Infinity — where `print -0.0` keeps
+    the sign (`render_literal`)."""
+    if isinstance(value, ir.Literal) and value.kind == "real" and value.value == 0:
+        return ir.Literal(0.0, "real")
+    return value
+
+
 def render_datatable(dt: ir.DataTable) -> str:
     """Render ``datatable(...)`` as a VALUES list.
 
@@ -705,7 +720,7 @@ def render_datatable(dt: ir.DataTable) -> str:
     rows = []
     for start in range(0, len(dt.values), arity):
         cells = [
-            f"CAST({render_expr(v)} AS {t})"
+            f"CAST({render_expr(_datatable_value(v))} AS {t})"
             for v, t in zip(dt.values[start : start + arity], types, strict=True)
         ]
         rows.append("(" + ", ".join(cells) + ")")
@@ -917,19 +932,25 @@ def render_operator(op: ir.Operator, prev: str, cols: list[str] | None = None) -
         if op.all_columns:
             # Every column guarded at once: `COLUMNS(*)` in a WHERE expands to
             # one condition per column, ANDed, and `alias` names the column.
+            # DISTINCT ON, with each column's sign: plain DISTINCT merges -0.0
+            # into 0.0 (`functions.zero_sign`).
             return (
-                f"SELECT DISTINCT * FROM {prev} WHERE "
+                f"SELECT DISTINCT ON (COLUMNS(*), {zero_sign('COLUMNS(*)')}) * FROM {prev} WHERE "
                 f"CASE WHEN {sets.is_dynamic_type('COLUMNS(*)')} THEN "
                 f"error({quote_string(_DYNAMIC_KEY.format(operator='Distinct'))} "
                 f"|| alias(COLUMNS(*))) ELSE true END"
             )
-        targets = ", ".join(
-            f"{group_key(e.expr, name, 'Distinct')} AS {quote_ident(name)}"
+        keys = [
+            (group_key(e.expr, name, "Distinct"), name)
             for e, name in zip(
                 op.expressions, naming.distinct_names(op.expressions), strict=True
             )
-        )
-        return f"SELECT DISTINCT {targets} FROM {prev}"
+        ]
+        targets = ", ".join(f"{sql} AS {quote_ident(name)}" for sql, name in keys)
+        # GROUP BY rather than DISTINCT, so each key's sign can be grouped by
+        # without being selected: DISTINCT merges -0.0 into 0.0.
+        group = ", ".join(part for sql, _ in keys for part in (sql, zero_sign(sql)))
+        return f"SELECT {targets} FROM {prev} GROUP BY {group}"
 
     if isinstance(op, ir.ProjectAway):
         excluded = ", ".join(quote_ident(c) for c in op.columns)
@@ -2118,8 +2139,9 @@ def render_summarize(op: ir.Summarize, prev: str, cols: list[str] | None = None)
         select.append(f"{sql} AS {quote_ident(key_names[i])}")
         # Group by the expression itself rather than by output position: an
         # alias is not visible to GROUP BY in every context, and repeating the
-        # expression is what DuckDB will fold anyway.
-        group.append(sql)
+        # expression is what DuckDB will fold anyway. Its sign beside it keeps
+        # -0.0 apart from 0.0, as Kusto's keys do (`functions.zero_sign`).
+        group += [sql, zero_sign(sql)]
 
     # Two aggregates can generate the same name (`summarize make_set(y),
     # make_set(y)`). KQL suffixes the later one -- set_y, set_y1 -- with no
@@ -2173,8 +2195,11 @@ def render_key_equality(keys: Sequence[ir.JoinKey]) -> str:
     return it. Emitting ``=`` silently loses every null-keyed match — the exact
     class of quiet wrong answer this project exists to prevent.
     """
+    # And -0.0 is not 0.0, as for every key (`functions.zero_sign`).
     return " AND ".join(
-        f"_l.{quote_ident(k.left)} IS NOT DISTINCT FROM _r.{quote_ident(k.right)}"
+        f"_l.{quote_ident(k.left)} IS NOT DISTINCT FROM _r.{quote_ident(k.right)} AND "
+        f"{zero_sign('_l.' + quote_ident(k.left))} IS NOT DISTINCT FROM "
+        f"{zero_sign('_r.' + quote_ident(k.right))}"
         for k in keys
     )
 

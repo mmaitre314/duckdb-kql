@@ -878,6 +878,39 @@ class AggregateSpec:
         return self.template.format(*args)
 
 
+def zero_sign(sql: str) -> str:
+    """For a `real`, its sign bit; null for any other type.
+
+    Kusto's keys tell -0.0 from 0.0 — measured: `summarize … by`, `distinct`,
+    `join`, `lookup` and `dcount` all keep them apart (`round(-0.4)` is -0.0)
+    — while DuckDB's grouping and hashing merge them. Keying on this beside the
+    value restores the difference. `typeof` folds it to a constant null for
+    every other type, and `TRY_CAST` lets it bind whatever the type is.
+    Plain `==` is IEEE in both engines, -0.0 equal to 0.0, and is not touched.
+    """
+    return f"CASE WHEN typeof({sql}) = 'DOUBLE' THEN signbit(TRY_CAST({sql} AS DOUBLE)) END"
+
+
+def _both_zeros(value: str, keep: str = "") -> str:
+    """1 when the input holds both -0.0 and 0.0, which `count(DISTINCT …)`
+    counts as one value where Kusto's `dcount` counts two.
+
+    The type test is outermost so that it folds the whole test to a constant
+    for any other type: with `TRY_CAST(…) = 0 AND <sign>`, the cast ran on
+    every string and `dcount` over 5M of them went from 46 ms to 183.
+    """
+    double = f"TRY_CAST({value} AS DOUBLE)"
+
+    def zero(negative: bool) -> str:
+        sign = f"signbit({double})" if negative else f"NOT signbit({double})"
+        return f"CASE WHEN typeof({value}) = 'DOUBLE' THEN {double} = 0 AND {sign} END"
+
+    return (
+        f"CASE WHEN bool_or({zero(True)}){keep} "
+        f"AND bool_or({zero(False)}){keep} THEN 1 ELSE 0 END"
+    )
+
+
 def _a(
     name: str,
     template: str,
@@ -936,10 +969,12 @@ AGGREGATE_FUNCTIONS: dict[str, AggregateSpec] = {
         # Exact counting matches the oracle AND is reproducible; the residual
         # risk is the reverse divergence at cardinalities high enough for KQL's
         # estimate to drift, which the drift lane would surface.
-        _a("dcount", "count(DISTINCT {0})", (1, 2), rules=("R11",),
-           note="exact: KQL's estimate is exact at corpus cardinalities"),
-        _a("dcountif", "count(DISTINCT {0}) FILTER (WHERE {1})", (2, 3),
-           rules=("R11",)),
+        _a("dcount", f"(count(DISTINCT {{0}}) + {_both_zeros('{0}')})", (1, 2),
+           rules=("R11",), note="exact: KQL's estimate is exact at corpus cardinalities"),
+        _a("dcountif",
+           f"(count(DISTINCT {{0}}) FILTER (WHERE {{1}}) + "
+           f"{_both_zeros('{0}', ' FILTER (WHERE {1})')})",
+           (2, 3), rules=("R11",)),
         # The collecting aggregates are rendered by `sets.render_collect`, which
         # `_render_aggregate_call` reaches before any template: flattening a
         # dynamic array, a set's first-occurrence order and the maxSize cap
