@@ -125,8 +125,8 @@ SPECIFIC_GOTCHAS: dict[str, str] = {
     "stdevif": "Sample standard deviation over the rows matching the predicate.",
     "variance": "Sample variance (`n-1`). A one-row group yields **0**, matching KQL, where SQL yields null.",
     "varianceif": "Sample variance over the rows matching the predicate.",
-    "make_set": "Element **order is not defined** — compare as a set. Nulls are dropped rather than collected.",
-    "make_list": "Preserves input order only if the input is ordered; without a preceding `sort` that order is not defined.",
+    "make_set": "**First-occurrence order**; values compare as typed JSON, so `1`, `1.0` and `'1'` are three. A dynamic array is flattened as in `make_list`. A null *value* is skipped; a null *element* of an array is kept, once. `maxSize` keeps the first values after de-duplication.",
+    "make_list": "Over a dynamic column each array is **flattened** into its elements, one level deep, as Kusto does; a bag or a scalar is one element. Keeps input order only if the input is ordered. `maxSize` must be a `long` literal in [1..1048576]; with none, the result still stops at 1,048,576 elements, as Kusto's does.",
     "count": "Bare `count()` counts rows; `count(X)` counts non-null values. Auto-named `count_` (R12).",
     "countif": "Counts rows where the predicate is **true** — a null predicate does not count.",
     # -- scalars whose real hazard the generic rule text does not name -------

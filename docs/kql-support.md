@@ -246,8 +246,8 @@ because nothing here knows it is a string.
 | `countif` | Counts rows where the predicate is **true** — a null predicate does not count. |
 | `dcount` | Exact `count(DISTINCT …)`. KQL's is an HLL **estimate**, so the two can differ at high cardinality — ours is the exact number, which is not the same as agreeing. |
 | `dcountif` | Exact, where KQL's is an HLL estimate. See `dcount`. |
-| `make_list` | Preserves input order only if the input is ordered; without a preceding `sort` that order is not defined. |
-| `make_set` | Element **order is not defined** — compare as a set. Nulls are dropped rather than collected. |
+| `make_list` | Over a dynamic column each array is **flattened** into its elements, one level deep, as Kusto does; a bag or a scalar is one element. Keeps input order only if the input is ordered. `maxSize` must be a `long` literal in [1..1048576]; with none, the result still stops at 1,048,576 elements, as Kusto's does. |
+| `make_set` | **First-occurrence order**; values compare as typed JSON, so `1`, `1.0` and `'1'` are three. A dynamic array is flattened as in `make_list`. A null *value* is skipped; a null *element* of an array is kept, once. `maxSize` keeps the first values after de-duplication. |
 | `max` | Nulls are ignored. `count(X)` counts non-null values; bare `count()` counts rows. |
 | `min` | Nulls are ignored. `count(X)` counts non-null values; bare `count()` counts rows. |
 | `percentile` | Uses `quantile_disc`, which returns a value actually present in the data rather than interpolating between two. Pinned against the emulator; `quantile_cont` would differ. |

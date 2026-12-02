@@ -99,7 +99,9 @@ def test_group_key_names_and_order(clause: str, expected: list[str]) -> None:
         ("sumif(x, x > 0)", 0),
         ("stdev(x)", 0.0),
         ("variance(x)", 0.0),
-        ("make_list(x)", []),
+        # A dynamic, so JSON text — as make_set always was. make_list returned a
+        # native list until it had to flatten dynamic arrays (tests/test_collect.py).
+        ("make_list(x)", "[]"),
         ("min(x)", None),   # min/max DO stay null
         ("max(x)", None),
     ],
@@ -147,7 +149,9 @@ def test_aggregates_ignore_nulls() -> None:
 
 def test_make_list_skips_nulls() -> None:
     """DuckDB's list() keeps nulls; KQL drops them."""
-    assert _one(f"{WITH_NULL} | summarize make_list(x)") == [1, 3]
+    import json
+
+    assert json.loads(_one(f"{WITH_NULL} | summarize make_list(x)")) == [1, 3]
 
 
 def test_null_group_key_is_kept() -> None:

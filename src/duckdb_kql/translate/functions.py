@@ -896,10 +896,6 @@ def _a(
 #   count / dcount     0                0         (agree)
 #
 # Left unmapped, each is a wrong answer that arrives without an error.
-# A bare `[]` is type-polymorphic in COALESCE — DuckDB unifies it with the
-# aggregate's element type. Naming a concrete type here (VARCHAR[]) made every
-# non-string make_list fail to bind.
-_EMPTY_LIST = "[]"
 
 AGGREGATE_FUNCTIONS: dict[str, AggregateSpec] = {
     s.name: s
@@ -938,20 +934,13 @@ AGGREGATE_FUNCTIONS: dict[str, AggregateSpec] = {
            note="exact: KQL's estimate is exact at corpus cardinalities"),
         _a("dcountif", "count(DISTINCT {0}) FILTER (WHERE {1})", (2, 3),
            rules=("R11",)),
-        # make_list/make_set SKIP nulls; plain list() keeps them, so an
-        # all-null group would come back as [null, null] instead of [].
-        _a("make_list", f"coalesce(list({{0}}) FILTER (WHERE {{0}} IS NOT NULL), {_EMPTY_LIST})",
-           (1, 2), name_prefix="list", rules=("R4",)),
-        # make_set UNIONS dynamic arrays rather than collecting them: a column
-        # of ["A1","A2"] and ["A2","C1"] gives {A1, A2, C1}, not two arrays.
-        # Measured on the emulator. Non-array values are collected as usual, so
-        # the runtime json_type check covers both without a schema.
-        _a("make_set",
-           "to_json(coalesce(list_distinct(flatten(list("
-           "CASE WHEN json_type(TRY_CAST({0} AS JSON)) = 'ARRAY' "
-           "THEN CAST(to_json({0}) AS JSON[]) ELSE [to_json({0})] END"
-           ") FILTER (WHERE {0} IS NOT NULL))), []))",
-           (1, 2), name_prefix="set", rules=("R4", "R9")),
+        # The collecting aggregates are rendered by `sets.render_collect`, which
+        # `_render_aggregate_call` reaches before any template: flattening a
+        # dynamic array, a set's first-occurrence order and the maxSize cap
+        # need Python, not `{0}`. The rows carry the names (`list_x`, `set_x`)
+        # and the arities.
+        _a("make_list", "", (1, 2), name_prefix="list", rules=("R4", "R9"), note="special"),
+        _a("make_set", "", (1, 2), name_prefix="set", rules=("R4", "R9"), note="special"),
         _a("any", "any_value({0})", (1,)),
         _a("take_any", "any_value({0})", (1,), name_is_argument=True),
         # quantile_DISC, not quantile_cont: KQL uses nearest-rank, not linear

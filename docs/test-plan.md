@@ -538,7 +538,12 @@ KQL↔DuckDB semantic gaps** and should grow as we find more.
   **object gives one row per key**, each a single-key bag; a **null gives one
   row**, while an **empty array gives none**.
 - **`make_set` unions dynamic arrays** rather than collecting them — a column of
-  `["A1","A2"]` and `["A2","C1"]` yields `{A1, A2, C1}`.
+  `["A1","A2"]` and `["A2","C1"]` yields `{A1, A2, C1}`. **So does
+  `make_list`**, one level deep (`[1,2]` and `[3]` make `[1,2,3]`), which went
+  unmeasured until 2026-12-02 and collected the arrays. Both honour `maxSize`
+  (a set fills to it in first-occurrence order) and stop at 1,048,576 elements
+  without one; neither had, silently. Pinned by
+  [`tests/test_collect.py`](../tests/test_collect.py).
 - **A `dynamic` column is typed `Object`** in the emulator's metadata, not
   `dynamic`. Missing that left every dynamic cell compared as raw JSON text
   against a decoded value.

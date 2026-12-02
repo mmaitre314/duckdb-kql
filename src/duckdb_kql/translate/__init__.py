@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from .. import ir
 from .._state import State
 from ..errors import KqlUnsupportedError
-from . import lambdas, naming, sharing
+from . import lambdas, naming, sets, sharing
 from .functions import (
     _TODATETIME,
     _TOTIMESPAN,
@@ -1780,6 +1780,8 @@ def _render_aggregate_call(expr: ir.FunctionCall) -> str:
             hint=f"{expr.name}() cannot contain another aggregate; Kusto "
             "refuses this too",
         )
+    if spec.name in sets.COLLECTING:
+        return sets.render_collect(expr)
     args = [render_expr(a) for a in expr.args]
     try:
         return spec.render(args)
