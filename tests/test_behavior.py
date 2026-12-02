@@ -15,6 +15,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -157,7 +158,7 @@ def _run(case: dict) -> tuple[str, str]:
         return "pass", ""
     if case["id"] in KNOWN_DIVERGENCES:
         return "known_divergence", str(result)
-    if not _is_reproducible(sql, actual):
+    if not _is_reproducible(sql, actual, opts):
         # Our own answer changes between runs, so there is nothing here to
         # compare against a frozen expectation. This is R10 arriving through
         # the data rather than the query text: `top N by X` where more than N
@@ -179,17 +180,27 @@ def _execute(sql: object) -> dict:
     return {"columns": list(rel.columns), "rows": [list(r) for r in rel.fetchall()]}
 
 
-def _is_reproducible(sql: object, first: dict, attempts: int = 3) -> bool:
+def _is_reproducible(
+    sql: object, first: dict, opts: ComparisonOptions, attempts: int = 3
+) -> bool:
     """Whether re-running *sql* gives the same answer it just gave.
 
     Only asked when a case has already failed, so the cost is paid on the few
     that need it. Several attempts rather than one: a tie does not resolve
     differently on *every* run, and calling an unstable query stable would put
     the flake back.
+
+    "The same" is judged by *opts*, the comparison the case failed under — not
+    by `!=`. With `!=`, a `GROUP BY` that DuckDB returns in a different order
+    each run looked unstable, so a query giving the same wrong rows every time
+    was filed as nondeterministic and never counted as a mismatch. It hid
+    `visualization-timechart-01` — `bin(t, 7d)` from the wrong origin — and
+    failed the build only on the runs where three re-runs happened to agree on
+    an order (`test_a_mismatch_cannot_hide_behind_row_order`).
     """
     for _ in range(attempts):
         try:
-            if _execute(sql) != first:
+            if not compare(first, _execute(sql), opts).equal:
                 return False
         # PERF203 is suppressed below: catching per attempt *is* the
         # measurement — the loop exists to see whether one of N runs differs.
@@ -238,14 +249,31 @@ def test_nondeterministic_by_data_entries_are_still_nondeterministic() -> None:
         first = _execute(sql)
         # A tie shows up as the answer moving between runs. Several attempts,
         # because it does not resolve differently on *every* one.
-        moved = not _is_reproducible(sql, first, attempts=20)
-        agrees = compare(
-            case["expected"], first, ComparisonOptions.for_query(case["kql"])
-        ).equal
+        opts = ComparisonOptions.for_query(case["kql"])
+        moved = not _is_reproducible(sql, first, opts, attempts=20)
+        agrees = compare(case["expected"], first, opts).equal
         assert moved or not agrees, (
             f"{cid} is now stable AND matches ground truth — remove it from "
             f"NONDETERMINISTIC_BY_DATA and let the sweep compare it"
         )
+
+
+def test_a_mismatch_cannot_hide_behind_row_order(monkeypatch) -> None:
+    """The same rows in a different order are the same answer, unless order is
+    the point. `_is_reproducible` compared re-runs with `!=`, so a `GROUP BY`
+    that DuckDB returns in a new order each run read as unstable, and a query
+    giving the same wrong rows every time was skipped as nondeterministic."""
+    rows = [["a", 1], ["b", 2], ["c", 3]]
+    runs = iter([rows[1:] + rows[:1], rows[2:] + rows[:2], rows[::-1]] * 10)
+    monkeypatch.setattr(
+        sys.modules[__name__], "_execute",
+        lambda sql: {"columns": ["k", "n"], "rows": next(runs)},
+    )
+    first = {"columns": ["k", "n"], "rows": rows}
+    unordered = ComparisonOptions.for_query("T | summarize n = count() by k")
+    ordered = ComparisonOptions.for_query("T | summarize n = count() by k | sort by k asc")
+    assert _is_reproducible("sql", first, unordered)
+    assert not _is_reproducible("sql", first, ordered)
 
 
 def test_translation_does_not_produce_invalid_sql() -> None:
