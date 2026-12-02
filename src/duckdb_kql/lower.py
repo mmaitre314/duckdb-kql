@@ -1002,9 +1002,14 @@ def _lower_operator(node: Any) -> ir.Operator | list[ir.Operator] | None:
         # so `distinct B2 = tostring(B)` collected `tostring` as a column and
         # threw the alias away. Measured: the emulator accepts an expression
         # here even though the documented syntax is a column list.
-        for k in kids:
-            if _cls(k) == "DistinctOperatorStarTarget":
-                raise _unsupported(node, "distinct *")
+        stars = [k for k in kids if _cls(k) == "DistinctOperatorStarTarget"]
+        if stars and len(stars) == len(kids):
+            return ir.Distinct((), all_columns=True)
+        if stars:
+            # Measured: Kusto accepts `distinct *, a` and answers `a, b` — the
+            # star's columns, `a` not repeated — a naming rule with one
+            # measurement behind it, which is not enough to emit.
+            raise _unsupported(node, "distinct *, …")
         if any(_cls(k) == "RelaxedQueryOperatorParameter" for k in kids):
             return ir.Distinct(_reparse_distinct(node, kids))
 

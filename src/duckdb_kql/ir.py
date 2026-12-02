@@ -352,9 +352,13 @@ class Distinct(Operator):
     `summarize`'s rule: `tostring(B)` becomes `B`, `strcat(B,'!')` becomes
     `Column1`. Modelling this as a list of strings dropped the alias and turned
     the function's *name* into a column.
+
+    ``distinct *`` is ``all_columns``, with no expressions: every input
+    column, in order, under its own name.
     """
 
     expressions: tuple[NamedExpr, ...]
+    all_columns: bool = False
 
 
 @dataclass(frozen=True)

@@ -419,7 +419,7 @@ def _operator_columns_unchecked(
     if isinstance(op, ir.Count):
         return [op.name]
     if isinstance(op, ir.Distinct):
-        return naming.distinct_names(op.expressions)
+        return cols if op.all_columns else naming.distinct_names(op.expressions)
     if isinstance(op, ir.Summarize):
         # `arg_max`/`arg_min` are the only aggregates producing several output
         # columns from one call. Counting one each left every column after the

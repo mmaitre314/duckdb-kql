@@ -457,6 +457,12 @@ KQL↔DuckDB semantic gaps** and should grow as we find more.
   `time_bucket` origin, 2000-01-03, is wrong too (R8). Binning a *timespan*
   yields a timespan, not a 1970 date, by exact floor division
   ([`tests/test_bin_origin.py`](../tests/test_bin_origin.py)).
+- **A dynamic grouping key is refused** — SEM0001 for `distinct` and `summarize … by`,
+  over a column, a path (`d.x`), an `mv-expand` element and a `split` result, even
+  over no rows; measured 2026-12-02. We grouped by the JSON text. Now refused at
+  translation where the IR shows the dynamic and by a `typeof` guard otherwise,
+  which over no rows never fires
+  ([`tests/test_dynamic_group_keys.py`](../tests/test_dynamic_group_keys.py)).
 - **KQL has no null string distinct from empty**: `isnull('')` is false,
   `isempty('')` is true, and `string(null)` round-trips as `''`.
 

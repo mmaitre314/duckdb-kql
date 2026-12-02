@@ -914,8 +914,17 @@ def render_operator(op: ir.Operator, prev: str, cols: list[str] | None = None) -
         return f"SELECT count(*) AS {quote_ident(op.name)} FROM {prev}"
 
     if isinstance(op, ir.Distinct):
+        if op.all_columns:
+            # Every column guarded at once: `COLUMNS(*)` in a WHERE expands to
+            # one condition per column, ANDed, and `alias` names the column.
+            return (
+                f"SELECT DISTINCT * FROM {prev} WHERE "
+                f"CASE WHEN {sets.is_dynamic_type('COLUMNS(*)')} THEN "
+                f"error({quote_string(_DYNAMIC_KEY.format(operator='Distinct'))} "
+                f"|| alias(COLUMNS(*))) ELSE true END"
+            )
         targets = ", ".join(
-            f"{render_expr(e.expr)} AS {quote_ident(name)}"
+            f"{group_key(e.expr, name, 'Distinct')} AS {quote_ident(name)}"
             for e, name in zip(
                 op.expressions, naming.distinct_names(op.expressions), strict=True
             )
@@ -2048,6 +2057,39 @@ def _render_arg_max(
     return out
 
 
+#: Kusto's refusal of a dynamic grouping key, SEM0001 — measured for
+#: `distinct` and `summarize … by`, over a column, a path (`d.x`), an element
+#: `mv-expand` produced and a `split` result alike. The key's name follows.
+_DYNAMIC_KEY = (
+    "duckdb-kql: {operator} group key is a dynamic, which Kusto refuses to "
+    "group by (SEM0001); cast it, as in tostring(...): "
+)
+
+
+def group_key(expr: ir.Expr, name: str, operator: str) -> str:
+    """A `distinct` or `summarize … by` key, refused where it is a dynamic.
+
+    Kusto refuses to group by a dynamic, even over no rows. Where the IR shows
+    one — a dynamic literal, `parse_json`, a path into a dynamic — that is a
+    refusal here too; anywhere else, a column above all, the type is DuckDB's
+    to know, so the key is guarded with `typeof`, which DuckDB folds away for
+    any other type (no measurable cost on 5M rows). Over an empty input the
+    guard never runs, and that query answers no rows where Kusto refuses it.
+    We answered every one of these, grouping by the JSON text.
+    """
+    if _is_dynamic_expr(expr):
+        raise KqlUnsupportedError(
+            f"{operator.lower()} by dynamic",
+            hint=f"{operator} group key '{name}' is a dynamic, which Kusto refuses to "
+            "group by (SEM0001); cast it, as in tostring(...)",
+        )
+    sql = render_expr(expr)
+    if isinstance(expr, ir.Literal):
+        return sql
+    message = quote_string(_DYNAMIC_KEY.format(operator=operator) + name)
+    return f"CASE WHEN {sets.is_dynamic_type(sql)} THEN error({message}) ELSE {sql} END"
+
+
 def render_summarize(op: ir.Summarize, prev: str, cols: list[str] | None = None) -> str:
     """Render ``summarize`` as GROUP BY.
 
@@ -2072,7 +2114,7 @@ def render_summarize(op: ir.Summarize, prev: str, cols: list[str] | None = None)
                 hint=f"a group key cannot contain the aggregate {inner}(); "
                 "Kusto refuses this (SEM0237)",
             )
-        sql = render_expr(key.expr)
+        sql = group_key(key.expr, key_names[i], "Summarize")
         select.append(f"{sql} AS {quote_ident(key_names[i])}")
         # Group by the expression itself rather than by output position: an
         # alias is not visible to GROUP BY in every context, and repeating the

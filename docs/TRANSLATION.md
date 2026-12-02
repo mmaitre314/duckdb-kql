@@ -462,7 +462,7 @@ reads a struct field as `t['v']`.
 ---
 
 ### R9 — `dynamic`: missing property is **null**, never an error
-*Trap: `tests/test_dynamic.py`*
+*Traps: `tests/test_dynamic.py`, `tests/test_dynamic_group_keys.py`*
 
 - Accessing a missing property or out-of-range index returns **null**, never an
   error. Map to `json_extract`, which must not be allowed to raise.
@@ -473,6 +473,11 @@ reads a struct field as `t['v']`.
   pinned by the oracle (it differs from a naive `UNNEST`, which drops rows).
 - What comes *out* of `mv-expand` is a dynamic scalar, and the next operator is
   usually a string one — see R17, which is where that goes wrong.
+- **A dynamic is never a grouping key.** `distinct d`, `summarize … by d` and
+  `distinct *` over a dynamic column are SEM0001 in Kusto, even over no rows —
+  as are a path (`d.x`), an `mv-expand` element and a `split` result. Refused
+  at translation where the IR shows the dynamic, and by a `typeof` guard on
+  the key otherwise; DuckDB would group by the JSON text.
 
 ---
 

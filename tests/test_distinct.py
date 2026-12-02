@@ -109,9 +109,13 @@ def test_an_expression_with_a_spaced_operator_inside(con) -> None:
     ]
 
 
-def test_distinct_star_is_still_refused(con) -> None:
-    with pytest.raises(duckdb_kql.KqlUnsupportedError):
-        duckdb_kql.kql(con, "DT | distinct *")
+def test_distinct_star_keeps_every_column_under_its_name(con) -> None:
+    """Was refused, for want of the input schema; `SELECT DISTINCT *` needs
+    none. Its dynamic-column refusal is `tests/test_dynamic_group_keys.py`."""
+    assert _cols(con, "DT | distinct *") == ["B", "C", "N"]
+    assert _rows(con, "DT | extend D = 1 | distinct *") == [
+        ("A", 1, "x", 1), ("a", 1, "x", 1), ("a", 2, "", 1), ("b", 1, "x", 1),
+    ]
 
 
 def test_operators_after_a_distinct_see_the_new_name(con) -> None:
