@@ -1,4 +1,4 @@
-"""Trap tests — what `make_list` and `make_set` collect.
+"""Trap tests — what `make_list`, `make_set` and their `_if` forms collect.
 
 Every expectation below was measured on the emulator (2026-12-02). Kusto's
 collecting aggregates:
@@ -113,6 +113,22 @@ MEASURED = [
     ("datatable(s:timespan)[1d, 90m] | summarize make_list(s)", ["1.00:00:00", "01:30:00"]),
     ("datatable(r:real)[2.5, 1.0] | summarize make_list(r)", [2.5, 1.0]),
     ("datatable(b:bool)[true, false, true] | summarize make_set(b)", [True, False]),
+    # the _if forms
+    (f"{R5} | summarize make_set_if(x, x > 2)", [3, 4, 5]),
+    (f"{R5} | summarize make_set_if(x, x > 2, 2)", [3, 4]),
+    (f"{R5} | summarize make_list_if(x, x > 1, 2)", [2, 3]),
+    (f"{R5} | summarize make_set_if(x, x > 9)", []),
+    (f"{R5} | summarize make_list_if(x, x > 9)", []),
+    (f"{R5} | summarize make_set_if(x * 2, x > 2)", [6, 8, 10]),
+    ("datatable(x:long, p:bool)[1, true, 2, bool(null), 3, false] | summarize make_set_if(x, p)",
+     [1]),
+    ("datatable(x:long, p:bool)[1, true, 2, bool(null), 3, false, 4, true]"
+     " | summarize make_list_if(x, p)", [1, 4]),
+    ("datatable(x:long)[1, long(null), 1, 2] | summarize make_set_if(x, true)", [1, 2]),
+    ("datatable(d:dynamic)[dynamic(['a','b']), dynamic(['b','c']), dynamic('z')]"
+     " | summarize make_set_if(d, true)", ["a", "b", "c", "z"]),
+    ("datatable(d:dynamic)[dynamic([1,2]), dynamic([3])] | summarize make_list_if(d, true)",
+     [1, 2, 3]),
 ]
 
 
@@ -130,9 +146,19 @@ def test_a_cap_applies_per_group() -> None:
     assert [(g, json.loads(v)) for g, v in rows] == [(0, [2, 4]), (1, [1, 3])]
 
 
-@pytest.mark.parametrize("aggregate", ["make_list(x)", "make_set(x)"])
+@pytest.mark.parametrize(
+    ("aggregate", "name"),
+    [("make_list_if(x, x > 1)", "list_x"), ("make_set_if(x, x > 1)", "set_x"),
+     ("make_set_if(x * 2, x > 2)", "set_")],
+)
+def test_the_if_forms_are_named_as_kusto_names_them(aggregate: str, name: str) -> None:
+    rel = duckdb_kql.kql(duckdb_kql.connect(), f"{R5} | summarize {aggregate}")
+    assert rel.columns == [name]
+
+
+@pytest.mark.parametrize("aggregate", ["make_list(x)", "make_set(x)", "make_list_if(x, true)"])
 def test_without_a_max_size_kusto_still_stops_at_1048576(aggregate: str) -> None:
-    """Measured: 1,048,600 rows collect 1,048,576 — for both."""
+    """Measured: 1,048,600 rows collect 1,048,576 — for all three."""
     query = f"range x from 1 to 1048600 step 1 | summarize n = array_length({aggregate})"
     assert duckdb_kql.kql(duckdb_kql.connect(), query).fetchall() == [(1_048_576,)]
 
@@ -154,6 +180,12 @@ def test_without_a_max_size_kusto_still_stops_at_1048576(aggregate: str) -> None
 def test_a_max_size_that_is_not_a_long_literal_is_refused(size: str, kusto: str) -> None:
     with pytest.raises(KqlUnsupportedError, match="maxSize"):
         duckdb_kql.to_sql(f"{R5} | summarize make_list(x, {size})")
+
+
+def test_a_column_max_size_is_refused_in_the_if_forms_too() -> None:
+    """`make_set_if(x, x > 1, x)` is refused by Kusto."""
+    with pytest.raises(KqlUnsupportedError, match="maxSize"):
+        duckdb_kql.to_sql(f"{R5} | summarize make_set_if(x, x > 1, x)")
 
 
 def test_one_case_cannot_return_two_list_types() -> None:

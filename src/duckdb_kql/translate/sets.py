@@ -1,9 +1,9 @@
 """Dynamic arrays as lists and sets: the collecting aggregates.
 
-`make_list` and `make_set` collect values into a dynamic array. They take a
-dynamic array apart into its elements and compare elements as typed values —
-all of it measured on the emulator (2026-12-02; the trap test is
-`tests/test_collect.py`):
+`make_list`, `make_set` and their `_if` forms collect values into a dynamic
+array. They take a dynamic array apart into its elements and compare elements
+as typed values — all of it measured on the emulator (2026-12-02; the trap
+test is `tests/test_collect.py`):
 
 * **An element is a JSON value, compared by its canonical text.** DuckDB
   re-serialises each element of a `CAST(… AS JSON[])`, so `2.50` and `2.5` are
@@ -28,7 +28,7 @@ from .. import ir
 from ..errors import KqlUnsupportedError
 from .lambdas import bind_once
 
-#: What `make_list` and `make_set` return at most, and the
+#: What `make_list`, `make_set` and their `_if` forms return at most, and the
 #: largest `maxSize` they accept. Measured: 1,048,600 rows collect 1,048,576
 #: elements with no `maxSize` given, and `maxSize` 1,048,577 is SEM0248.
 MAX_COLLECTED = 1_048_576
@@ -37,6 +37,8 @@ MAX_COLLECTED = 1_048_576
 COLLECTING: dict[str, tuple[bool, int | None, int]] = {
     "make_list": (False, None, 1),
     "make_set": (True, None, 1),
+    "make_list_if": (False, 1, 2),
+    "make_set_if": (True, 1, 2),
 }
 
 
@@ -64,7 +66,7 @@ def ordered_distinct(items: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# make_list, make_set
+# make_list, make_set, make_list_if, make_set_if
 # ---------------------------------------------------------------------------
 
 
@@ -139,7 +141,7 @@ def _cap(name: str, args: tuple[ir.Expr, ...], index: int) -> int:
 
 
 def render_collect(expr: ir.FunctionCall) -> str:
-    """`make_list(x [, maxSize])` and `make_set(x [, maxSize])`."""
+    """`make_list(x [, maxSize])`, `make_set_if(x, pred [, maxSize])` and kin."""
     from . import _dynamic_element, render_expr
 
     name = expr.name.lower()

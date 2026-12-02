@@ -127,6 +127,8 @@ SPECIFIC_GOTCHAS: dict[str, str] = {
     "varianceif": "Sample variance over the rows matching the predicate.",
     "make_set": "**First-occurrence order**; values compare as typed JSON, so `1`, `1.0` and `'1'` are three. A dynamic array is flattened as in `make_list`. A null *value* is skipped; a null *element* of an array is kept, once. `maxSize` keeps the first values after de-duplication.",
     "make_list": "Over a dynamic column each array is **flattened** into its elements, one level deep, as Kusto does; a bag or a scalar is one element. Keeps input order only if the input is ordered. `maxSize` must be a `long` literal in [1..1048576]; with none, the result still stops at 1,048,576 elements, as Kusto's does.",
+    "make_list_if": "`make_list` over the rows whose predicate is **true** — a null predicate does not count. `maxSize` is the third argument.",
+    "make_set_if": "`make_set` over the rows whose predicate is **true** — a null predicate does not count. `maxSize` is the third argument.",
     "count": "Bare `count()` counts rows; `count(X)` counts non-null values. Auto-named `count_` (R12).",
     "countif": "Counts rows where the predicate is **true** — a null predicate does not count.",
     # -- scalars whose real hazard the generic rule text does not name -------
@@ -632,9 +634,9 @@ def build() -> str:
         for name, spec in sorted(AGGREGATE_FUNCTIONS.items())
     ]
     lines += section("Supported", rows, ("Function", "Limitations and gotchas"))
-    a("Not supported: `arg_max`, `arg_min`, `binary_all_*`, `buildschema`,")
+    a("Not supported: `binary_all_*`, `buildschema`,")
     a("`hll` / `hll_merge` / `dcount_hll`, `tdigest` / `percentile_tdigest`,")
-    a("`make_bag`, `make_list_if` / `make_set_if`, `count_distinctif`,")
+    a("`make_bag`, `count_distinctif`,")
     a("`percentiles_array`, `series_*` aggregates.")
     a("")
 

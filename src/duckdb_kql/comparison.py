@@ -308,7 +308,7 @@ class ComparisonOptions:
             # query using both loses order-checking on its make_list column —
             # rare, and preferable to failing every make_set case on a
             # difference that means nothing.
-            unordered_lists="make_set(" in kql.lower(),
+            unordered_lists=any(f in kql.lower() for f in ("make_set(", "make_set_if(")),
             sort_keys_only=is_truncated_after_sort(kql),
         )
         if uses_approximate_function(kql):

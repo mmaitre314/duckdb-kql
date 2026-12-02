@@ -937,10 +937,12 @@ AGGREGATE_FUNCTIONS: dict[str, AggregateSpec] = {
         # The collecting aggregates are rendered by `sets.render_collect`, which
         # `_render_aggregate_call` reaches before any template: flattening a
         # dynamic array, a set's first-occurrence order and the maxSize cap
-        # need Python, not `{0}`. The rows carry the names (`list_x`, `set_x`)
-        # and the arities.
+        # need Python, not `{0}`. The rows carry the names (`list_x`, `set_x`
+        # for the `_if` forms too, measured) and the arities.
         _a("make_list", "", (1, 2), name_prefix="list", rules=("R4", "R9"), note="special"),
         _a("make_set", "", (1, 2), name_prefix="set", rules=("R4", "R9"), note="special"),
+        _a("make_list_if", "", (2, 3), name_prefix="list", rules=("R4", "R9"), note="special"),
+        _a("make_set_if", "", (2, 3), name_prefix="set", rules=("R4", "R9"), note="special"),
         _a("any", "any_value({0})", (1,)),
         _a("take_any", "any_value({0})", (1,), name_is_argument=True),
         # quantile_DISC, not quantile_cont: KQL uses nearest-rank, not linear
